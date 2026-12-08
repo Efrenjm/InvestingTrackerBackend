@@ -23,4 +23,15 @@ public class SmtpEmailSenderAdapter implements EmailSenderPort {
 			mailSender.send(message);
 		}).subscribeOn(Schedulers.boundedElastic()).then();
 	}
+
+	@Override
+	public Mono<Void> sendExistingAccountNotification(String toEmail) {
+		return Mono.fromRunnable(() -> {
+			SimpleMailMessage message = new SimpleMailMessage();
+			message.setTo(toEmail);
+			message.setSubject("Account registration attempt");
+			message.setText("Someone attempted to register an account with this email address. If this was you, please sign in to your existing account.");
+			mailSender.send(message);
+		}).subscribeOn(Schedulers.boundedElastic()).then();
+	}
 }

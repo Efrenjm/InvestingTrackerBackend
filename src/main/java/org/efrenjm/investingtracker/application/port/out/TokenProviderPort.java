@@ -1,9 +1,12 @@
 package org.efrenjm.investingtracker.application.port.out;
 
+import java.util.Optional;
+
 public interface TokenProviderPort {
-	String generateToken(String userId);
+	record TokenClaims(String userId, long tokenVersion) {
+	}
 
-	boolean isTokenValid(String token);
+	String generateToken(String userId, long tokenVersion);
 
-	String extractUserId(String token);
+	Optional<TokenClaims> parseValidToken(String token);
 }

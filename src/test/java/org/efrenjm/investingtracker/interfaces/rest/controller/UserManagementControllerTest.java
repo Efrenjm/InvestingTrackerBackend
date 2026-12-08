@@ -16,6 +16,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Mono;
 
+import java.util.Optional;
+
 import static org.mockito.Mockito.when;
 
 @WebFluxTest(controllers = UserManagementController.class)
@@ -36,9 +38,9 @@ class UserManagementControllerTest {
 
 	@Test
 	void fetchProfileReturnsProfileWithoutSensitiveFields() {
-		User activeUser = User.builder().id("u-1").active(true).build();
-		when(tokenProviderPort.isTokenValid("valid-jwt")).thenReturn(true);
-		when(tokenProviderPort.extractUserId("valid-jwt")).thenReturn("u-1");
+		User activeUser = User.builder().id("u-1").active(true).tokenVersion(2L).build();
+		when(tokenProviderPort.parseValidToken("valid-jwt"))
+				.thenReturn(Optional.of(new TokenProviderPort.TokenClaims("u-1", 2L)));
 		when(userRepositoryPort.findById("u-1")).thenReturn(Mono.just(activeUser));
 
 		UserProfileResult result = new UserProfileResult(
@@ -56,6 +58,20 @@ class UserManagementControllerTest {
 				.jsonPath("$.email").isEqualTo("alice@example.com")
 				.jsonPath("$.password").doesNotExist()
 				.jsonPath("$.verificationCode").doesNotExist();
+	}
+
+	@Test
+	void fetchProfileRejectsRevokedJwtTokenVersion() {
+		User activeUser = User.builder().id("u-1").active(true).tokenVersion(3L).build();
+		when(tokenProviderPort.parseValidToken("revoked-jwt"))
+				.thenReturn(Optional.of(new TokenProviderPort.TokenClaims("u-1", 2L)));
+		when(userRepositoryPort.findById("u-1")).thenReturn(Mono.just(activeUser));
+
+		webTestClient.get()
+				.uri("/user")
+				.cookie("jwt", "revoked-jwt")
+				.exchange()
+				.expectStatus().isUnauthorized();
 	}
 
 	@Test

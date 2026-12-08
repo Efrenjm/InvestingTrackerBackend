@@ -1,0 +1,18 @@
+package org.efrenjm.investingtracker.interfaces.rest.dto.auth;
+
+import jakarta.validation.constraints.NotBlank;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.efrenjm.investingtracker.interfaces.rest.sanitization.Trimmed;
+
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+public class VerifyEmailUpdateRequestDTO {
+	@Trimmed
+	@NotBlank(message = "token is required")
+	private String token;
+}

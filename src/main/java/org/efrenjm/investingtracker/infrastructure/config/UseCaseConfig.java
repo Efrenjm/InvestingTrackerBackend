@@ -20,7 +20,8 @@ public class UseCaseConfig {
 			PasswordEncoderPort passwordEncoderPort,
 			TokenProviderPort tokenProviderPort,
 			EmailSenderPort emailSenderPort,
-			TransactionalPort transactionalPort
+			TransactionalPort transactionalPort,
+			VerificationCodeHasherPort verificationCodeHasherPort
 	) {
 		return new AuthenticationService(
 				userRepositoryPort,
@@ -28,7 +29,8 @@ public class UseCaseConfig {
 				passwordEncoderPort,
 				tokenProviderPort,
 				emailSenderPort,
-				transactionalPort
+				transactionalPort,
+				verificationCodeHasherPort
 		);
 	}
 

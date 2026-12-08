@@ -1,18 +1,21 @@
 package org.efrenjm.investingtracker.application.port.in;
 
-import org.efrenjm.investingtracker.domain.model.user.User;
 import reactor.core.publisher.Mono;
 
 public interface AuthUseCase {
 	Mono<String> login(String email, String password);
 
-	Mono<User> register(String email, String password);
+	Mono<Void> logout(String userId);
 
-	Mono<User> verifyCode(String userId, String code);
+	Mono<Void> register(String email, String password);
 
-	Mono<Void> refreshVerificationCode(String userId);
+	Mono<Void> verifyRegistrationCode(String email, String code);
+
+	Mono<Void> refreshVerificationCode(String email);
 
 	Mono<Void> requestEmailUpdate(String userId, String newEmail);
+
+	Mono<Void> verifyEmailUpdateCode(String userId, String code);
 
 	Mono<Void> updatePassword(String userId, String oldPassword, String newPassword);
 }

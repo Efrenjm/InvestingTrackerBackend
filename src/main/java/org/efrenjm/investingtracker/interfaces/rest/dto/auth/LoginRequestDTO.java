@@ -2,6 +2,7 @@ package org.efrenjm.investingtracker.interfaces.rest.dto.auth;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -19,5 +20,6 @@ public class LoginRequestDTO {
 	private String email;
 
 	@NotBlank(message = "Password cannot be empty")
+	@Size(max = 72, message = "Password cannot exceed 72 characters")
 	private String password;
 }

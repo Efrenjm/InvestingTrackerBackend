@@ -32,6 +32,15 @@ public class UserDocument {
 	private String verificationCode;
 	private Instant codeExpiration;
 
+	@Field("verification_attempts")
+	private int verificationAttempts;
+
+	@Field("last_code_sent_at")
+	private Instant lastCodeSentAt;
+
+	@Field("token_version")
+	private long tokenVersion;
+
 	@Builder.Default
 	private Set<String> roles = new HashSet<>();
 

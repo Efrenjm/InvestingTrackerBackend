@@ -1,5 +1,6 @@
 package org.efrenjm.investingtracker.interfaces.rest.dto.auth;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -13,8 +14,9 @@ import org.efrenjm.investingtracker.interfaces.rest.sanitization.Trimmed;
 @AllArgsConstructor
 public class VerifyCodeRequestDTO {
 	@Trimmed
-	@NotBlank(message = "userId is required")
-	private String userId;
+	@NotBlank(message = "Email cannot be empty")
+	@Email(message = "Email must be a valid format")
+	private String email;
 
 	@Trimmed
 	@NotBlank(message = "token is required")

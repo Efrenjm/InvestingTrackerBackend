@@ -17,14 +17,17 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 public class AuthenticationService implements AuthUseCase {
 	private static final Duration CODE_EXPIRATION = Duration.ofMinutes(10);
+	private static final Duration RESEND_COOLDOWN = Duration.ofSeconds(60);
 	private static final String ALLOWED_CHARACTERS = "AB1CD2EF3GH4IJ5KL6MN7OP8QR9STUVWXYZ";
 	private static final int CODE_LENGTH = 6;
 	private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 	private static final String INVALID_CREDENTIALS = "Invalid credentials";
+	private static final String INVALID_VERIFICATION_CODE = "Invalid or expired verification code";
 	private static final String USER_NOT_FOUND_TEMPLATE = "User with id %s not found";
 
 	private final UserRepositoryPort userRepositoryPort;
@@ -33,6 +36,9 @@ public class AuthenticationService implements AuthUseCase {
 	private final TokenProviderPort tokenProviderPort;
 	private final EmailSenderPort emailSenderPort;
 	private final TransactionalPort transactionalPort;
+	private final VerificationCodeHasherPort verificationCodeHasherPort;
+
+	private volatile String dummyPasswordHash;
 
 	@Override
 	public Mono<String> login(String email, String password) {
@@ -42,73 +48,91 @@ public class AuthenticationService implements AuthUseCase {
 		}
 
 		return userRepositoryPort.findByEmail(normalizedEmail)
-				.switchIfEmpty(Mono.error(new AuthenticationDomainException(INVALID_CREDENTIALS)))
+				.switchIfEmpty(Mono.defer(() -> {
+					verifyDummyPassword(password);
+					return Mono.error(new AuthenticationDomainException(INVALID_CREDENTIALS));
+				}))
 				.flatMap(user -> {
-					if (!passwordEncoderPort.matches(password, user.getPassword())) {
+					if (!passwordEncoderPort.matches(password, user.getPassword()) || !user.isActive()) {
 						return Mono.error(new AuthenticationDomainException(INVALID_CREDENTIALS));
-					}
-					if (!user.isActive()) {
-						return Mono.error(new AuthorizationDomainException("Account is not verified"));
 					}
 					user.setLastLogin(Instant.now());
 					return userRepositoryPort.save(user)
-							.map(saved -> tokenProviderPort.generateToken(saved.getId()));
+							.map(saved -> tokenProviderPort.generateToken(saved.getId(), saved.getTokenVersion()));
 				});
 	}
 
 	@Override
-	public Mono<User> register(String email, String password) {
+	public Mono<Void> logout(String userId) {
+		return userRepositoryPort.findById(userId)
+				.flatMap(user -> {
+					user.revokeSessions(Instant.now());
+					return userRepositoryPort.save(user).then();
+				});
+	}
+
+	@Override
+	public Mono<Void> register(String email, String password) {
 		String normalizedEmail = normalizeEmail(email);
 		if (normalizedEmail == null) {
 			return Mono.error(new DomainValidationException("Email is required"));
 		}
 
-		return isEmailTaken(normalizedEmail, null)
-				.flatMap(taken -> {
-					if (Boolean.TRUE.equals(taken)) {
-						return Mono.error(new ResourceConflictException("User already exists"));
+		return userRepositoryPort.existsByEmail(normalizedEmail)
+				.flatMap(exists -> {
+					if (Boolean.TRUE.equals(exists)) {
+						return emailSenderPort.sendExistingAccountNotification(normalizedEmail)
+								.onErrorResume(_ -> Mono.empty());
 					}
+					return hasValidPendingEmail(normalizedEmail, null)
+							.flatMap(pendingExists -> {
+								if (Boolean.TRUE.equals(pendingExists)) {
+									return Mono.empty();
+								}
+								Instant now = Instant.now();
+								User newUser = User.builder()
+										.updateEmailRequest(normalizedEmail)
+										.password(passwordEncoderPort.encode(password))
+										.active(false)
+										.createdAt(now)
+										.updatedAt(now)
+										.build();
 
-					Instant now = Instant.now();
-					User newUser = User.builder()
-							.updateEmailRequest(normalizedEmail)
-							.password(passwordEncoderPort.encode(password))
-							.active(false)
-							.createdAt(now)
-							.updatedAt(now)
-							.build();
-
-					return createAndSendVerificationCode(newUser);
+								return createAndSendVerificationCode(newUser)
+										.onErrorResume(ResourceConflictException.class, _ -> Mono.empty())
+										.then();
+							});
 				});
 	}
 
 	@Override
-	public Mono<User> verifyCode(String userId, String code) {
-		return findUserOrError(userId)
-				.flatMap(user -> {
-					if (!user.hasMatchingCode(code)) {
-						return Mono.error(new DomainValidationException("Invalid verification code"));
-					}
+	public Mono<Void> verifyRegistrationCode(String email, String code) {
+		String normalizedEmail = normalizeEmail(email);
+		if (normalizedEmail == null || code == null || code.isBlank()) {
+			return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
+		}
 
-					Instant now = Instant.now();
-					if (user.isVerificationExpired(now)) {
-						return createAndSendVerificationCode(user)
-								.then(Mono.error(new DomainValidationException("Verification code expired. A new code was sent.")));
-					}
-
-					if (user.isNewUser()) {
-						return completeRegistration(user, now);
-					}
-					return completeCredentialsUpdate(user, now);
-				});
+		return userRepositoryPort.findAllByPendingEmail(normalizedEmail)
+				.filter(User::isNewUser)
+				.next()
+				.switchIfEmpty(Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE)))
+				.flatMap(user -> validateCodeAndRun(user, code, now -> completeRegistration(user, now)));
 	}
 
 	@Override
-	public Mono<Void> refreshVerificationCode(String userId) {
-		return findUserOrError(userId)
+	public Mono<Void> refreshVerificationCode(String email) {
+		String normalizedEmail = normalizeEmail(email);
+		if (normalizedEmail == null) {
+			return Mono.empty();
+		}
+
+		Instant now = Instant.now();
+		return userRepositoryPort.findAllByPendingEmail(normalizedEmail)
+				.filter(User::hasPendingVerification)
+				.next()
 				.flatMap(user -> {
-					if (user.isActive() && user.getUpdateEmailRequest() == null) {
-						return Mono.error(new DomainValidationException("Account already verified"));
+					if (user.isCodeResendInCooldown(now, RESEND_COOLDOWN)) {
+						return Mono.empty();
 					}
 					return createAndSendVerificationCode(user).then();
 				});
@@ -121,19 +145,38 @@ public class AuthenticationService implements AuthUseCase {
 			return Mono.error(new DomainValidationException("New email cannot be blank"));
 		}
 
+		Instant now = Instant.now();
 		return findUserOrError(userId)
 				.flatMap(user -> {
 					if (normalizedEmail.equals(user.getEmail())) {
 						return Mono.error(new DomainValidationException("New email must be different from current email"));
 					}
+					if (user.isCodeResendInCooldown(now, RESEND_COOLDOWN)) {
+						return Mono.error(new DomainValidationException("Please wait before requesting another verification code"));
+					}
 					return isEmailTaken(normalizedEmail, userId)
 							.flatMap(taken -> {
 								if (Boolean.TRUE.equals(taken)) {
-									return Mono.error(new ResourceConflictException("Email is already in use"));
+									return Mono.empty();
 								}
 								user.setUpdateEmailRequest(normalizedEmail);
 								return createAndSendVerificationCode(user).then();
 							});
+				});
+	}
+
+	@Override
+	public Mono<Void> verifyEmailUpdateCode(String userId, String code) {
+		if (code == null || code.isBlank()) {
+			return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
+		}
+
+		return findUserOrError(userId)
+				.flatMap(user -> {
+					if (!user.hasPendingVerification() || user.isNewUser()) {
+						return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
+					}
+					return validateCodeAndRun(user, code, now -> completeEmailUpdate(user, now));
 				});
 	}
 
@@ -144,10 +187,27 @@ public class AuthenticationService implements AuthUseCase {
 					if (!passwordEncoderPort.matches(oldPassword, user.getPassword())) {
 						return Mono.error(new AuthenticationDomainException(INVALID_CREDENTIALS));
 					}
+					Instant now = Instant.now();
 					user.setPassword(passwordEncoderPort.encode(newPassword));
-					user.setUpdatedAt(Instant.now());
+					user.revokeSessions(now);
 					return userRepositoryPort.save(user).then();
 				});
+	}
+
+	private Mono<Void> validateCodeAndRun(User user, String rawCode, java.util.function.Function<Instant, Mono<Void>> onVerified) {
+		Instant now = Instant.now();
+		if (user.getVerificationCode() == null || user.isVerificationExpired(now)) {
+			return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
+		}
+
+		String hashedCode = verificationCodeHasherPort.hash(rawCode);
+		if (!user.hasMatchingCode(hashedCode)) {
+			user.recordFailedVerificationAttempt(now);
+			return userRepositoryPort.save(user)
+					.then(Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE)));
+		}
+
+		return onVerified.apply(now);
 	}
 
 	private Mono<User> findUserOrError(String userId) {
@@ -155,16 +215,26 @@ public class AuthenticationService implements AuthUseCase {
 				.switchIfEmpty(Mono.error(new ResourceNotFoundException(String.format(USER_NOT_FOUND_TEMPLATE, userId))));
 	}
 
-	private Mono<User> completeRegistration(User user, Instant now) {
+	private Mono<Void> completeRegistration(User user, Instant now) {
 		if (user.isActive()) {
 			user.clearVerificationRequest();
 			user.setUpdatedAt(now);
 			return userRepositoryPort.save(user)
-					.then(Mono.error(new ResourceConflictException("Account already verified")));
+					.then(Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE)));
 		}
 
-		return ensurePendingEmailAvailable(user)
-				.then(Mono.defer(() -> {
+		String pendingEmail = normalizeEmail(user.getUpdateEmailRequest());
+		if (pendingEmail == null) {
+			return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
+		}
+
+		return userRepositoryPort.existsByEmail(pendingEmail)
+				.flatMap(exists -> {
+					if (Boolean.TRUE.equals(exists)) {
+						return userRepositoryPort.deleteById(user.getId())
+								.then(Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE)));
+					}
+
 					Account personalAccount = Account.builder()
 							.name("Personal")
 							.description("Personal account")
@@ -192,29 +262,31 @@ public class AuthenticationService implements AuthUseCase {
 								return userRepositoryPort.save(user);
 							});
 
-					return transactionalPort.executeInTransaction(registrationTx);
-				}));
+					return transactionalPort.executeInTransaction(registrationTx)
+							.onErrorMap(ResourceConflictException.class, _ -> new DomainValidationException(INVALID_VERIFICATION_CODE))
+							.then();
+				});
 	}
 
-	private Mono<User> completeCredentialsUpdate(User user, Instant now) {
-		return ensurePendingEmailAvailable(user)
-				.then(Mono.defer(() -> {
-					user.applyVerifiedCode(now);
-					return userRepositoryPort.save(user);
-				}));
-	}
-
-	private Mono<Void> ensurePendingEmailAvailable(User user) {
+	private Mono<Void> completeEmailUpdate(User user, Instant now) {
 		String pendingEmail = normalizeEmail(user.getUpdateEmailRequest());
 		if (pendingEmail == null) {
-			return Mono.error(new DomainValidationException("No pending email verification found"));
+			return Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE));
 		}
+
 		return userRepositoryPort.existsByEmail(pendingEmail)
 				.flatMap(exists -> {
 					if (Boolean.TRUE.equals(exists)) {
-						return Mono.error(new ResourceConflictException("Email is already in use"));
+						user.clearPendingCredentialUpdates();
+						user.setUpdatedAt(now);
+						return userRepositoryPort.save(user)
+								.then(Mono.error(new DomainValidationException(INVALID_VERIFICATION_CODE)));
 					}
-					return Mono.empty();
+					user.applyVerifiedCode(now);
+					user.revokeSessions(now);
+					return userRepositoryPort.save(user)
+							.onErrorMap(ResourceConflictException.class, _ -> new DomainValidationException(INVALID_VERIFICATION_CODE))
+							.then();
 				});
 	}
 
@@ -224,12 +296,16 @@ public class AuthenticationService implements AuthUseCase {
 					if (Boolean.TRUE.equals(exists)) {
 						return Mono.just(true);
 					}
-					return userRepositoryPort.findAllByPendingEmail(email)
-							.filter(pending -> excludeUserId == null || !excludeUserId.equals(pending.getId()))
-							.flatMap(this::isPendingRequestStillValid)
-							.any(Boolean::booleanValue)
-							.defaultIfEmpty(false);
+					return hasValidPendingEmail(email, excludeUserId);
 				});
+	}
+
+	private Mono<Boolean> hasValidPendingEmail(String email, String excludeUserId) {
+		return userRepositoryPort.findAllByPendingEmail(email)
+				.filter(pending -> excludeUserId == null || !excludeUserId.equals(pending.getId()))
+				.flatMap(this::isPendingRequestStillValid)
+				.any(Boolean::booleanValue)
+				.defaultIfEmpty(false);
 	}
 
 	private Mono<Boolean> isPendingRequestStillValid(User user) {
@@ -246,18 +322,26 @@ public class AuthenticationService implements AuthUseCase {
 	}
 
 	private Mono<User> createAndSendVerificationCode(User user) {
+		if (!user.hasPendingVerification()) {
+			return Mono.just(user);
+		}
 		Instant now = Instant.now();
-		String code = generateVerificationCode();
-		user.assignVerificationRequest(code, now.plus(CODE_EXPIRATION), now);
+		String rawCode = generateVerificationCode();
+		String hashedCode = verificationCodeHasherPort.hash(rawCode);
+		user.assignVerificationRequest(hashedCode, now.plus(CODE_EXPIRATION), now);
 
 		return userRepositoryPort.save(user)
-				.flatMap(savedUser -> {
-					if (savedUser.getUpdateEmailRequest() != null) {
-						return emailSenderPort.sendVerificationEmail(savedUser.getUpdateEmailRequest(), savedUser.getVerificationCode())
-								.thenReturn(savedUser);
-					}
-					return Mono.just(savedUser);
-				});
+				.flatMap(savedUser -> emailSenderPort.sendVerificationEmail(savedUser.getUpdateEmailRequest(), rawCode)
+						.thenReturn(savedUser));
+	}
+
+	private void verifyDummyPassword(String rawPassword) {
+		if (dummyPasswordHash == null) {
+			dummyPasswordHash = passwordEncoderPort.encode(UUID.randomUUID().toString());
+		}
+		if (dummyPasswordHash != null) {
+			passwordEncoderPort.matches(rawPassword, dummyPasswordHash);
+		}
 	}
 
 	private String normalizeEmail(String email) {

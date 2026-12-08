@@ -1,5 +1,6 @@
 package org.efrenjm.investingtracker.interfaces.rest.advice;
 
+import lombok.extern.slf4j.Slf4j;
 import org.efrenjm.investingtracker.domain.exception.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.support.WebExchangeBindException;
 
 import java.util.stream.Collectors;
 
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -49,7 +51,8 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ApiErrorResponse> handleUnexpected(Exception ex) {
-		return build(HttpStatus.INTERNAL_SERVER_ERROR, ex.getMessage() != null ? ex.getMessage() : "Unexpected error");
+		log.error("Unhandled exception", ex);
+		return build(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
 	}
 
 	private ResponseEntity<ApiErrorResponse> build(HttpStatus status, String message) {

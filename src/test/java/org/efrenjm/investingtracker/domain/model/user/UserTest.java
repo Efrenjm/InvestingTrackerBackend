@@ -3,6 +3,7 @@ package org.efrenjm.investingtracker.domain.model.user;
 import org.efrenjm.investingtracker.domain.exception.DomainValidationException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -16,12 +17,14 @@ class UserTest {
 		User user = User.builder()
 				.id("user-1")
 				.updateEmailRequest("alice@example.com")
-				.verificationCode("ABC123")
+				.verificationCode("hashed-code")
 				.codeExpiration(now.plus(5, ChronoUnit.MINUTES))
+				.lastCodeSentAt(now)
 				.build();
 
 		assertTrue(user.isNewUser());
-		assertTrue(user.hasMatchingCode("ABC123"));
+		assertTrue(user.hasMatchingCode("hashed-code"));
+		assertFalse(user.hasMatchingCode("wrong-hash"));
 		assertFalse(user.isVerificationExpired(now));
 
 		user.applyVerifiedCode(now);
@@ -30,6 +33,8 @@ class UserTest {
 		assertNull(user.getUpdateEmailRequest());
 		assertNull(user.getVerificationCode());
 		assertNull(user.getCodeExpiration());
+		assertNull(user.getLastCodeSentAt());
+		assertEquals(0, user.getVerificationAttempts());
 		assertFalse(user.isNewUser());
 	}
 
@@ -44,6 +49,44 @@ class UserTest {
 
 		user.clearVerificationRequest();
 		assertTrue(user.isVerificationExpired(now));
+	}
+
+	@Test
+	void recordFailedVerificationAttemptInvalidatesCodeAtMaxAttempts() {
+		Instant now = Instant.now();
+		User user = User.builder().id("user-1").build();
+		user.assignVerificationRequest("hashed-code", now.plus(10, ChronoUnit.MINUTES), now);
+
+		for (int i = 1; i < User.MAX_VERIFICATION_ATTEMPTS; i++) {
+			assertFalse(user.recordFailedVerificationAttempt(now));
+			assertEquals(i, user.getVerificationAttempts());
+			assertNotNull(user.getVerificationCode());
+		}
+
+		assertTrue(user.recordFailedVerificationAttempt(now));
+		assertNull(user.getVerificationCode());
+		assertNull(user.getCodeExpiration());
+		assertEquals(0, user.getVerificationAttempts());
+	}
+
+	@Test
+	void isCodeResendInCooldownRespectsWindow() {
+		Instant sentAt = Instant.now();
+		User user = User.builder().lastCodeSentAt(sentAt).build();
+
+		assertTrue(user.isCodeResendInCooldown(sentAt.plusSeconds(30), Duration.ofSeconds(60)));
+		assertFalse(user.isCodeResendInCooldown(sentAt.plusSeconds(61), Duration.ofSeconds(60)));
+	}
+
+	@Test
+	void revokeSessionsIncrementsTokenVersion() {
+		Instant now = Instant.now();
+		User user = User.builder().id("user-1").tokenVersion(2L).build();
+
+		user.revokeSessions(now);
+
+		assertEquals(3L, user.getTokenVersion());
+		assertEquals(now, user.getUpdatedAt());
 	}
 
 	@Test

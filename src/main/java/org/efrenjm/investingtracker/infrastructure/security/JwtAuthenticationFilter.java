@@ -27,17 +27,18 @@ public class JwtAuthenticationFilter implements WebFilter {
 	@Override
 	public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
 		String token = extractTokenFromCookie(exchange);
-		if (!StringUtils.hasText(token) || !tokenProviderPort.isTokenValid(token)) {
+		Optional<TokenProviderPort.TokenClaims> parsed = tokenProviderPort.parseValidToken(token);
+		if (parsed.isEmpty()) {
 			return chain.filter(exchange);
 		}
 
-		String userId = tokenProviderPort.extractUserId(token);
-		if (!StringUtils.hasText(userId)) {
+		TokenProviderPort.TokenClaims claims = parsed.get();
+		if (!StringUtils.hasText(claims.userId())) {
 			return chain.filter(exchange);
 		}
 
-		return userRepositoryPort.findById(userId)
-				.filter(User::isActive)
+		return userRepositoryPort.findById(claims.userId())
+				.filter(user -> user.isActive() && user.getTokenVersion() == claims.tokenVersion())
 				.onErrorResume(_ -> Mono.empty())
 				.map(Optional::of)
 				.defaultIfEmpty(Optional.empty())

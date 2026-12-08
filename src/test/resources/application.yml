@@ -20,3 +20,6 @@ app:
   jwt:
     secret: test-secret-key-for-investing-tracker-at-least-32-bytes
     expiration-ms: 864000000
+  cookie:
+    secure: false
+    same-site: Lax

@@ -19,9 +19,9 @@ public class RegisterRequestDTO {
 
 	@NotNull(message = "Password cannot be null")
 	@NotBlank(message = "Password cannot be empty")
-	@Size(min = 8, max = 20, message = "Password must be between 8 and 20 characters long")
+	@Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters long")
 	@Pattern(
-			regexp = "^(?=.*\\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!])(?=\\S+$).{8,}$",
+			regexp = "^(?=.*\\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[^A-Za-z0-9\\s])(?=\\S+$).{8,72}$",
 			message = "Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character"
 	)
 	private String password;

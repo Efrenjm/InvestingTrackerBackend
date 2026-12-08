@@ -11,9 +11,13 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Optional;
 
 @Component
 public class JwtTokenAdapter implements TokenProviderPort {
+	private static final String ISSUER = "investing-tracker";
+	private static final String TOKEN_VERSION_CLAIM = "tv";
+
 	private final SecretKey key;
 	private final long expirationMs;
 
@@ -23,12 +27,13 @@ public class JwtTokenAdapter implements TokenProviderPort {
 	}
 
 	@Override
-	public String generateToken(String userId) {
+	public String generateToken(String userId, long tokenVersion) {
 		Instant now = Instant.now();
 		Instant expiry = now.plusMillis(expirationMs);
 		return Jwts.builder()
-				.issuer("investing-tracker")
+				.issuer(ISSUER)
 				.subject(userId)
+				.claim(TOKEN_VERSION_CLAIM, tokenVersion)
 				.claim(Claims.ISSUED_AT, now.getEpochSecond())
 				.claim(Claims.EXPIRATION, expiry.getEpochSecond())
 				.signWith(key)
@@ -36,26 +41,27 @@ public class JwtTokenAdapter implements TokenProviderPort {
 	}
 
 	@Override
-	public boolean isTokenValid(String token) {
+	public Optional<TokenClaims> parseValidToken(String token) {
+		if (token == null || token.isBlank()) {
+			return Optional.empty();
+		}
 		try {
 			Claims payload = Jwts.parser()
 					.verifyWith(key)
+					.requireIssuer(ISSUER)
 					.build()
 					.parseSignedClaims(token)
 					.getPayload();
-			return payload.get(Claims.EXPIRATION) != null;
+			String subject = payload.getSubject();
+			Object versionObj = payload.get(TOKEN_VERSION_CLAIM);
+			if (payload.get(Claims.EXPIRATION) == null
+					|| subject == null || subject.isBlank()
+					|| !(versionObj instanceof Number versionNumber)) {
+				return Optional.empty();
+			}
+			return Optional.of(new TokenClaims(subject, versionNumber.longValue()));
 		} catch (JwtException | IllegalArgumentException _) {
-			return false;
+			return Optional.empty();
 		}
-	}
-
-	@Override
-	public String extractUserId(String token) {
-		return Jwts.parser()
-				.verifyWith(key)
-				.build()
-				.parseSignedClaims(token)
-				.getPayload()
-				.getSubject();
 	}
 }
