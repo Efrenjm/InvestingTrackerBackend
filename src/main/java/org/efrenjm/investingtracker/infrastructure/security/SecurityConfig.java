@@ -29,7 +29,7 @@ public class SecurityConfig {
 						.pathMatchers(
 								"/auth/login",
 								"/auth/register",
-								"/auth/refresh-code/**",
+								"/auth/refresh-code",
 								"/auth/verify-code"
 						).permitAll()
 						.anyExchange().authenticated()

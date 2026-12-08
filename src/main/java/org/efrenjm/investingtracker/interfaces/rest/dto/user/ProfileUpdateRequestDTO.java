@@ -11,13 +11,12 @@ import org.efrenjm.investingtracker.application.dto.UpdateProfileCommand;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ProfileUpdateRequestDTO {
-	private String username;
 	private String firstName;
 	private String middleName;
 	private String lastName;
 	private String profilePicture;
 
 	public UpdateProfileCommand toCommand() {
-		return new UpdateProfileCommand(username, firstName, middleName, lastName, profilePicture);
+		return new UpdateProfileCommand(firstName, middleName, lastName, profilePicture);
 	}
 }

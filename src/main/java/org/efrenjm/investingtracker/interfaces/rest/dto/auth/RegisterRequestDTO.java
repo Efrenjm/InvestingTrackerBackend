@@ -5,17 +5,17 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.efrenjm.investingtracker.interfaces.rest.sanitization.Trimmed;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class RegisterRequestDTO {
+	@Trimmed
+	@NotBlank(message = "Email cannot be empty")
 	@Email(message = "Email must be a valid format")
 	private String email;
-
-	@Pattern(regexp = "^[+]?\\d{10,15}$", message = "Phone must be a valid format")
-	private String phone;
 
 	@NotNull(message = "Password cannot be null")
 	@NotBlank(message = "Password cannot be empty")
@@ -25,9 +25,4 @@ public class RegisterRequestDTO {
 			message = "Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character"
 	)
 	private String password;
-
-	@AssertTrue(message = "An email or phone must be provided")
-	public boolean isEmailOrPhonePresent() {
-		return email != null || phone != null;
-	}
 }

@@ -3,7 +3,6 @@ package org.efrenjm.investingtracker.interfaces.rest.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.efrenjm.investingtracker.application.port.in.AuthUseCase;
-import org.efrenjm.investingtracker.domain.model.user.CodeUsage;
 import org.efrenjm.investingtracker.infrastructure.security.AuthenticatedPrincipal;
 import org.efrenjm.investingtracker.infrastructure.security.AuthenticatedUser;
 import org.efrenjm.investingtracker.infrastructure.security.JwtAuthenticationFilter;
@@ -26,8 +25,8 @@ public class AuthenticationController {
 	private final AuthUseCase authUseCase;
 
 	@PostMapping("/login")
-	public Mono<ResponseEntity<String>> login(@RequestBody LoginRequestDTO req, ServerWebExchange exchange) {
-		return authUseCase.login(req.getEmail(), req.getPhone(), req.getPassword())
+	public Mono<ResponseEntity<String>> login(@Valid @RequestBody LoginRequestDTO req, ServerWebExchange exchange) {
+		return authUseCase.login(req.getEmail(), req.getPassword())
 				.map(token -> {
 					ResponseCookie cookie = ResponseCookie.from(JwtAuthenticationFilter.JWT_COOKIE_NAME, token)
 							.httpOnly(true)
@@ -52,18 +51,14 @@ public class AuthenticationController {
 
 	@PostMapping("/register")
 	public Mono<ResponseEntity<RegisterResponseDTO>> register(@Valid @RequestBody RegisterRequestDTO req) {
-		return authUseCase.register(req.getEmail(), req.getPhone(), req.getPassword())
+		return authUseCase.register(req.getEmail(), req.getPassword())
 				.map(user -> ResponseEntity.created(URI.create("/auth/login"))
 						.body(RegisterResponseDTO.from(user)));
 	}
 
-	@GetMapping("/refresh-code/{codeUsage}")
-	public Mono<ResponseEntity<String>> refreshVerificationCode(
-			@PathVariable String codeUsage,
-			@RequestParam String userId
-	) {
-		CodeUsage parsedUsage = CodeUsage.fromValue(codeUsage);
-		return authUseCase.refreshVerificationCode(userId, parsedUsage)
+	@GetMapping("/refresh-code")
+	public Mono<ResponseEntity<String>> refreshVerificationCode(@RequestParam String userId) {
+		return authUseCase.refreshVerificationCode(userId)
 				.thenReturn(ResponseEntity.ok("Verification code sent successfully"));
 	}
 
@@ -81,15 +76,6 @@ public class AuthenticationController {
 	) {
 		return authUseCase.requestEmailUpdate(principal.userId(), req.getEmail())
 				.thenReturn(ResponseEntity.ok("Verification code sent to new email"));
-	}
-
-	@PutMapping("/phone")
-	public Mono<ResponseEntity<String>> updatePhone(
-			@Valid @RequestBody UpdatePhoneRequestDTO req,
-			@AuthenticatedUser AuthenticatedPrincipal principal
-	) {
-		return authUseCase.requestPhoneUpdate(principal.userId(), req.getPhone())
-				.thenReturn(ResponseEntity.ok("Verification code sent to new phone"));
 	}
 
 	@PutMapping("/password")

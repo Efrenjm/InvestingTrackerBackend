@@ -3,9 +3,11 @@ package org.efrenjm.investingtracker.infrastructure.persistence.mongodb.adapter;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.efrenjm.investingtracker.application.port.out.UserRepositoryPort;
+import org.efrenjm.investingtracker.domain.exception.ResourceConflictException;
 import org.efrenjm.investingtracker.domain.model.user.User;
 import org.efrenjm.investingtracker.infrastructure.persistence.mongodb.mapper.UserDocumentMapper;
 import org.efrenjm.investingtracker.infrastructure.persistence.mongodb.repository.SpringDataUserRepository;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -42,55 +44,36 @@ public class MongoUserRepositoryAdapter implements UserRepositoryPort {
 	}
 
 	@Override
-	public Mono<User> findByEmailAndPhoneNumber(String email, String phone) {
-		return repository.findByEmailAndPhoneNumber(email, phone).map(UserDocumentMapper::toDomain);
-	}
-
-	@Override
 	public Mono<User> findByEmail(String email) {
+		if (email == null) {
+			return Mono.empty();
+		}
 		return repository.findByEmail(email).map(UserDocumentMapper::toDomain);
 	}
 
 	@Override
-	public Mono<User> findByPhoneNumber(String phone) {
-		return repository.findByPhoneNumber(phone).map(UserDocumentMapper::toDomain);
+	public Mono<Boolean> existsByEmail(String email) {
+		if (email == null) {
+			return Mono.just(false);
+		}
+		return repository.existsByEmail(email);
 	}
 
 	@Override
-	public Mono<Boolean> existsByEmailOrPhoneNumber(String email, String phone) {
-		if (email != null && phone != null) {
-			return repository.existsByEmailOrPhoneNumber(email, phone);
+	public Flux<User> findAllByPendingEmail(String email) {
+		if (email == null) {
+			return Flux.empty();
 		}
-		if (email != null) {
-			return repository.existsByEmail(email);
-		}
-		if (phone != null) {
-			return repository.existsByPhoneNumber(phone);
-		}
-		return Mono.just(false);
-	}
-
-	@Override
-	public Flux<User> findAllByPendingEmailOrPhone(String email, String phone) {
-		if (email != null && phone != null) {
-			return repository.findAllByUpdateEmailRequestOrUpdatePhoneRequest(email, phone)
-					.map(UserDocumentMapper::toDomain);
-		}
-		if (email != null) {
-			return repository.findAllByUpdateEmailRequest(email)
-					.map(UserDocumentMapper::toDomain);
-		}
-		if (phone != null) {
-			return repository.findAllByUpdatePhoneRequest(phone)
-					.map(UserDocumentMapper::toDomain);
-		}
-		return Flux.empty();
+		return repository.findAllByUpdateEmailRequest(email)
+				.map(UserDocumentMapper::toDomain);
 	}
 
 	@Override
 	public Mono<User> save(User user) {
 		return repository.save(UserDocumentMapper.toDocument(user))
-				.map(UserDocumentMapper::toDomain);
+				.map(UserDocumentMapper::toDomain)
+				.onErrorMap(DuplicateKeyException.class,
+						_ -> new ResourceConflictException("Email is already in use"));
 	}
 
 	@Override

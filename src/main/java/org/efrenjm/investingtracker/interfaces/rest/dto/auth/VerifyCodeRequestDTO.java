@@ -5,15 +5,18 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.efrenjm.investingtracker.interfaces.rest.sanitization.Trimmed;
 
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class VerifyCodeRequestDTO {
+	@Trimmed
 	@NotBlank(message = "userId is required")
 	private String userId;
 
+	@Trimmed
 	@NotBlank(message = "token is required")
 	private String token;
 }

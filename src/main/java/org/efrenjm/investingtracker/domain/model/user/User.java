@@ -17,17 +17,13 @@ import java.util.Set;
 @ToString(exclude = {"password", "verificationCode"})
 public class User {
 	private String id;
-	private String username;
 	private String email;
-	private String phoneNumber;
 	private String updateEmailRequest;
-	private String updatePhoneRequest;
 	private String password;
 	@Builder.Default
 	private boolean active = false;
 	private String verificationCode;
 	private Instant codeExpiration;
-	private CodeUsage codeUsage;
 	@Builder.Default
 	private Set<String> roles = new HashSet<>();
 	private String firstName;
@@ -43,12 +39,11 @@ public class User {
 	private Instant lastLogin;
 
 	public boolean isNewUser() {
-		return email == null && phoneNumber == null;
+		return email == null;
 	}
 
-	public void assignVerificationRequest(String code, CodeUsage usage, Instant expiration, Instant now) {
+	public void assignVerificationRequest(String code, Instant expiration, Instant now) {
 		this.verificationCode = code;
-		this.codeUsage = usage;
 		this.codeExpiration = expiration;
 		this.updatedAt = now;
 	}
@@ -62,18 +57,11 @@ public class User {
 	}
 
 	public void applyVerifiedCode(Instant now) {
-		if (this.codeUsage == null) {
-			throw new DomainValidationException("No pending verification usage found");
+		if (this.updateEmailRequest == null || this.updateEmailRequest.isBlank()) {
+			throw new DomainValidationException("No pending email verification found");
 		}
-		if (this.codeUsage == CodeUsage.EMAIL_VERIFICATION) {
-			this.email = this.updateEmailRequest;
-			this.updateEmailRequest = null;
-		} else if (this.codeUsage == CodeUsage.PHONE_VERIFICATION) {
-			this.phoneNumber = this.updatePhoneRequest;
-			this.updatePhoneRequest = null;
-		} else {
-			throw new DomainValidationException("Invalid CodeUsage: " + this.codeUsage);
-		}
+		this.email = this.updateEmailRequest;
+		this.updateEmailRequest = null;
 		clearVerificationRequest();
 		this.updatedAt = now;
 	}
@@ -81,12 +69,10 @@ public class User {
 	public void clearVerificationRequest() {
 		this.verificationCode = null;
 		this.codeExpiration = null;
-		this.codeUsage = null;
 	}
 
 	public void clearPendingCredentialUpdates() {
 		this.updateEmailRequest = null;
-		this.updatePhoneRequest = null;
 		clearVerificationRequest();
 	}
 

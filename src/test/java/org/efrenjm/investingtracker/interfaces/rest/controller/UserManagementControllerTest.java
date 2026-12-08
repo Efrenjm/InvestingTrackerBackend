@@ -42,7 +42,7 @@ class UserManagementControllerTest {
 		when(userRepositoryPort.findById("u-1")).thenReturn(Mono.just(activeUser));
 
 		UserProfileResult result = new UserProfileResult(
-				"u-1", "alice", "alice@example.com", null, "Alice", null, "Smith", null
+				"u-1", "alice@example.com", "Alice", null, "Smith", null
 		);
 		when(userManagementUseCase.getProfile("u-1")).thenReturn(Mono.just(result));
 

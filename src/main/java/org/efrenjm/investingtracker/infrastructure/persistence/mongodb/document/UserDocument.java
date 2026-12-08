@@ -22,23 +22,15 @@ public class UserDocument {
 	@Field("_id")
 	private ObjectId id;
 
-	private String username;
 	private String email;
-
-	@Field("phone_number")
-	private String phoneNumber;
 
 	@Field("update_email_request")
 	private String updateEmailRequest;
-
-	@Field("update_phone_request")
-	private String updatePhoneRequest;
 
 	private String password;
 	private boolean active;
 	private String verificationCode;
 	private Instant codeExpiration;
-	private String codeUsage;
 
 	@Builder.Default
 	private Set<String> roles = new HashSet<>();

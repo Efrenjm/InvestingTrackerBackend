@@ -47,10 +47,10 @@ class UserManagementServiceTest {
 		when(userRepositoryPort.findById("u1")).thenReturn(Mono.just(user));
 		when(userRepositoryPort.save(any(User.class))).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
 
-		UpdateProfileCommand cmd = new UpdateProfileCommand("alice", "Alice", null, "Smith", "pic.png");
+		UpdateProfileCommand cmd = new UpdateProfileCommand("Alice", null, "Smith", "pic.png");
 
 		StepVerifier.create(userManagementService.updateProfile("u1", cmd))
-				.expectNextMatches(res -> "alice".equals(res.username()) && "Alice".equals(res.firstName()))
+				.expectNextMatches(res -> "a@b.com".equals(res.email()) && "Alice".equals(res.firstName()))
 				.verifyComplete();
 	}
 

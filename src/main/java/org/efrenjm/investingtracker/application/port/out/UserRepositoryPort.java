@@ -11,15 +11,11 @@ public interface UserRepositoryPort {
 
 	Flux<User> findAllByIds(Collection<String> ids);
 
-	Mono<User> findByEmailAndPhoneNumber(String email, String phone);
-
 	Mono<User> findByEmail(String email);
 
-	Mono<User> findByPhoneNumber(String phone);
+	Mono<Boolean> existsByEmail(String email);
 
-	Mono<Boolean> existsByEmailOrPhoneNumber(String email, String phone);
-
-	Flux<User> findAllByPendingEmailOrPhone(String email, String phone);
+	Flux<User> findAllByPendingEmail(String email);
 
 	Mono<User> save(User user);
 

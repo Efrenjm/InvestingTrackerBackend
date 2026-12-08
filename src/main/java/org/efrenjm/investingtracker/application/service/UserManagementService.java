@@ -34,7 +34,6 @@ public class UserManagementService implements UserManagementUseCase {
 	public Mono<UserProfileResult> updateProfile(String userId, UpdateProfileCommand command) {
 		return findUserOrError(userId)
 				.flatMap(user -> {
-					user.setUsername(command.username());
 					user.setFirstName(command.firstName());
 					user.setMiddleName(command.middleName());
 					user.setLastName(command.lastName());

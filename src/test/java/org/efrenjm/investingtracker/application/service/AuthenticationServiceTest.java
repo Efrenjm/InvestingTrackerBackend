@@ -5,7 +5,6 @@ import org.efrenjm.investingtracker.domain.exception.AuthenticationDomainExcepti
 import org.efrenjm.investingtracker.domain.exception.AuthorizationDomainException;
 import org.efrenjm.investingtracker.domain.exception.ResourceConflictException;
 import org.efrenjm.investingtracker.domain.model.organization.Organization;
-import org.efrenjm.investingtracker.domain.model.user.CodeUsage;
 import org.efrenjm.investingtracker.domain.model.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,7 +66,7 @@ class AuthenticationServiceTest {
 		when(userRepositoryPort.save(any(User.class))).thenReturn(Mono.just(user));
 		when(tokenProviderPort.generateToken("u1")).thenReturn("jwt-token");
 
-		StepVerifier.create(authenticationService.login("test@example.com", null, "secret"))
+		StepVerifier.create(authenticationService.login("  Test@Example.COM ", "secret"))
 				.expectNext("jwt-token")
 				.verifyComplete();
 	}
@@ -84,7 +83,7 @@ class AuthenticationServiceTest {
 		when(userRepositoryPort.findByEmail("test@example.com")).thenReturn(Mono.just(user));
 		when(passwordEncoderPort.matches("secret", "encoded")).thenReturn(true);
 
-		StepVerifier.create(authenticationService.login("test@example.com", null, "secret"))
+		StepVerifier.create(authenticationService.login("test@example.com", "secret"))
 				.expectError(AuthorizationDomainException.class)
 				.verify();
 	}
@@ -101,15 +100,15 @@ class AuthenticationServiceTest {
 		when(userRepositoryPort.findByEmail("test@example.com")).thenReturn(Mono.just(user));
 		when(passwordEncoderPort.matches("wrong", "encoded")).thenReturn(false);
 
-		StepVerifier.create(authenticationService.login("test@example.com", null, "wrong"))
+		StepVerifier.create(authenticationService.login("test@example.com", "wrong"))
 				.expectError(AuthenticationDomainException.class)
 				.verify();
 	}
 
 	@Test
 	void registerSavesUserAndSendsVerificationEmail() {
-		when(userRepositoryPort.existsByEmailOrPhoneNumber("new@example.com", null)).thenReturn(Mono.just(false));
-		when(userRepositoryPort.findAllByPendingEmailOrPhone("new@example.com", null)).thenReturn(Flux.empty());
+		when(userRepositoryPort.existsByEmail("new@example.com")).thenReturn(Mono.just(false));
+		when(userRepositoryPort.findAllByPendingEmail("new@example.com")).thenReturn(Flux.empty());
 		when(passwordEncoderPort.encode("Pass123!")).thenReturn("hashed");
 		when(userRepositoryPort.save(any(User.class))).thenAnswer(inv -> {
 			User u = inv.getArgument(0);
@@ -118,8 +117,11 @@ class AuthenticationServiceTest {
 		});
 		when(emailSenderPort.sendVerificationEmail(eq("new@example.com"), anyString())).thenReturn(Mono.empty());
 
-		StepVerifier.create(authenticationService.register("new@example.com", null, "Pass123!"))
-				.expectNextMatches(u -> "u-new".equals(u.getId()) && !u.isActive() && u.getVerificationCode() != null)
+		StepVerifier.create(authenticationService.register("  NEW@Example.com ", "Pass123!"))
+				.expectNextMatches(u -> "u-new".equals(u.getId())
+						&& "new@example.com".equals(u.getUpdateEmailRequest())
+						&& !u.isActive()
+						&& u.getVerificationCode() != null)
 				.verifyComplete();
 
 		verify(emailSenderPort).sendVerificationEmail(eq("new@example.com"), anyString());
@@ -127,9 +129,9 @@ class AuthenticationServiceTest {
 
 	@Test
 	void registerFailsWhenEmailAlreadyExists() {
-		when(userRepositoryPort.existsByEmailOrPhoneNumber("dup@example.com", null)).thenReturn(Mono.just(true));
+		when(userRepositoryPort.existsByEmail("dup@example.com")).thenReturn(Mono.just(true));
 
-		StepVerifier.create(authenticationService.register("dup@example.com", null, "Pass123!"))
+		StepVerifier.create(authenticationService.register("dup@example.com", "Pass123!"))
 				.expectError(ResourceConflictException.class)
 				.verify();
 	}
@@ -141,7 +143,6 @@ class AuthenticationServiceTest {
 				.id("u1")
 				.updateEmailRequest("alice@example.com")
 				.verificationCode("ABC123")
-				.codeUsage(CodeUsage.EMAIL_VERIFICATION)
 				.codeExpiration(now.plus(5, ChronoUnit.MINUTES))
 				.active(false)
 				.build();
@@ -149,6 +150,7 @@ class AuthenticationServiceTest {
 		Organization savedOrg = Organization.builder().id("org-1").name("Personal").build();
 
 		when(userRepositoryPort.findById("u1")).thenReturn(Mono.just(user));
+		when(userRepositoryPort.existsByEmail("alice@example.com")).thenReturn(Mono.just(false));
 		when(organizationRepositoryPort.save(any(Organization.class))).thenReturn(Mono.just(savedOrg));
 		when(userRepositoryPort.save(any(User.class))).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
 		when(transactionalPort.executeInTransaction(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -158,5 +160,70 @@ class AuthenticationServiceTest {
 						&& "alice@example.com".equals(u.getEmail())
 						&& u.getOrganizationIds().contains("org-1"))
 				.verifyComplete();
+	}
+
+	@Test
+	void verifyCodeRejectsDuplicateEmailBeforeCompletingRegistration() {
+		Instant now = Instant.now();
+		User user = User.builder()
+				.id("u1")
+				.updateEmailRequest("alice@example.com")
+				.verificationCode("ABC123")
+				.codeExpiration(now.plus(5, ChronoUnit.MINUTES))
+				.active(false)
+				.build();
+
+		when(userRepositoryPort.findById("u1")).thenReturn(Mono.just(user));
+		when(userRepositoryPort.existsByEmail("alice@example.com")).thenReturn(Mono.just(true));
+
+		StepVerifier.create(authenticationService.verifyCode("u1", "ABC123"))
+				.expectError(ResourceConflictException.class)
+				.verify();
+
+		verify(organizationRepositoryPort, never()).save(any());
+		verify(userRepositoryPort, never()).save(any());
+	}
+
+	@Test
+	void verifyCodeRejectsDuplicateEmailBeforeCompletingEmailUpdate() {
+		Instant now = Instant.now();
+		User user = User.builder()
+				.id("u1")
+				.email("old@example.com")
+				.updateEmailRequest("taken@example.com")
+				.verificationCode("ABC123")
+				.codeExpiration(now.plus(5, ChronoUnit.MINUTES))
+				.active(true)
+				.build();
+
+		when(userRepositoryPort.findById("u1")).thenReturn(Mono.just(user));
+		when(userRepositoryPort.existsByEmail("taken@example.com")).thenReturn(Mono.just(true));
+
+		StepVerifier.create(authenticationService.verifyCode("u1", "ABC123"))
+				.expectError(ResourceConflictException.class)
+				.verify();
+
+		verify(userRepositoryPort, never()).save(any());
+	}
+
+	@Test
+	void requestEmailUpdateAllowsReplacingOwnPendingRequest() {
+		User user = User.builder()
+				.id("u1")
+				.email("old@example.com")
+				.updateEmailRequest("typo@example.com")
+				.active(true)
+				.build();
+
+		when(userRepositoryPort.findById("u1")).thenReturn(Mono.just(user));
+		when(userRepositoryPort.existsByEmail("fixed@example.com")).thenReturn(Mono.just(false));
+		when(userRepositoryPort.findAllByPendingEmail("fixed@example.com")).thenReturn(Flux.empty());
+		when(userRepositoryPort.save(any(User.class))).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+		when(emailSenderPort.sendVerificationEmail(eq("fixed@example.com"), anyString())).thenReturn(Mono.empty());
+
+		StepVerifier.create(authenticationService.requestEmailUpdate("u1", " Fixed@Example.com "))
+				.verifyComplete();
+
+		verify(emailSenderPort).sendVerificationEmail(eq("fixed@example.com"), anyString());
 	}
 }

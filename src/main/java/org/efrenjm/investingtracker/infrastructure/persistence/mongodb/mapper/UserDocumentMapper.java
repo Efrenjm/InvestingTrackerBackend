@@ -1,7 +1,6 @@
 package org.efrenjm.investingtracker.infrastructure.persistence.mongodb.mapper;
 
 import org.bson.types.ObjectId;
-import org.efrenjm.investingtracker.domain.model.user.CodeUsage;
 import org.efrenjm.investingtracker.domain.model.user.User;
 import org.efrenjm.investingtracker.infrastructure.persistence.mongodb.document.UserDocument;
 
@@ -19,16 +18,12 @@ public final class UserDocumentMapper {
 		}
 		return User.builder()
 				.id(doc.getId() != null ? doc.getId().toHexString() : null)
-				.username(doc.getUsername())
 				.email(doc.getEmail())
-				.phoneNumber(doc.getPhoneNumber())
 				.updateEmailRequest(doc.getUpdateEmailRequest())
-				.updatePhoneRequest(doc.getUpdatePhoneRequest())
 				.password(doc.getPassword())
 				.active(doc.isActive())
 				.verificationCode(doc.getVerificationCode())
 				.codeExpiration(doc.getCodeExpiration())
-				.codeUsage(parseCodeUsage(doc.getCodeUsage()))
 				.roles(doc.getRoles() != null ? new HashSet<>(doc.getRoles()) : new HashSet<>())
 				.firstName(doc.getFirstName())
 				.middleName(doc.getMiddleName())
@@ -48,16 +43,12 @@ public final class UserDocumentMapper {
 		}
 		return UserDocument.builder()
 				.id(toObjectIdOrNull(domain.getId()))
-				.username(domain.getUsername())
 				.email(domain.getEmail())
-				.phoneNumber(domain.getPhoneNumber())
 				.updateEmailRequest(domain.getUpdateEmailRequest())
-				.updatePhoneRequest(domain.getUpdatePhoneRequest())
 				.password(domain.getPassword())
 				.active(domain.isActive())
 				.verificationCode(domain.getVerificationCode())
 				.codeExpiration(domain.getCodeExpiration())
-				.codeUsage(domain.getCodeUsage() != null ? domain.getCodeUsage().name() : null)
 				.roles(domain.getRoles() != null ? new HashSet<>(domain.getRoles()) : new HashSet<>())
 				.firstName(domain.getFirstName())
 				.middleName(domain.getMiddleName())
@@ -69,17 +60,6 @@ public final class UserDocumentMapper {
 				.updatedAt(domain.getUpdatedAt())
 				.lastLogin(domain.getLastLogin())
 				.build();
-	}
-
-	private static CodeUsage parseCodeUsage(String raw) {
-		if (raw == null || raw.isBlank()) {
-			return null;
-		}
-		try {
-			return CodeUsage.valueOf(raw);
-		} catch (IllegalArgumentException _) {
-			return CodeUsage.fromValue(raw);
-		}
 	}
 
 	private static List<String> toHexList(List<ObjectId> ids) {

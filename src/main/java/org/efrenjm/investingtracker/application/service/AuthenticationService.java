@@ -8,7 +8,6 @@ import org.efrenjm.investingtracker.domain.model.organization.Account;
 import org.efrenjm.investingtracker.domain.model.organization.AccountType;
 import org.efrenjm.investingtracker.domain.model.organization.Organization;
 import org.efrenjm.investingtracker.domain.model.organization.UserRole;
-import org.efrenjm.investingtracker.domain.model.user.CodeUsage;
 import org.efrenjm.investingtracker.domain.model.user.User;
 import reactor.core.publisher.Mono;
 
@@ -17,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @RequiredArgsConstructor
 public class AuthenticationService implements AuthUseCase {
@@ -35,8 +35,13 @@ public class AuthenticationService implements AuthUseCase {
 	private final TransactionalPort transactionalPort;
 
 	@Override
-	public Mono<String> login(String email, String phone, String password) {
-		return findByEmailOrPhone(email, phone)
+	public Mono<String> login(String email, String password) {
+		String normalizedEmail = normalizeEmail(email);
+		if (normalizedEmail == null) {
+			return Mono.error(new DomainValidationException("Email is required"));
+		}
+
+		return userRepositoryPort.findByEmail(normalizedEmail)
 				.switchIfEmpty(Mono.error(new AuthenticationDomainException(INVALID_CREDENTIALS)))
 				.flatMap(user -> {
 					if (!passwordEncoderPort.matches(password, user.getPassword())) {
@@ -52,29 +57,28 @@ public class AuthenticationService implements AuthUseCase {
 	}
 
 	@Override
-	public Mono<User> register(String email, String phone, String password) {
-		if (email == null && phone == null) {
-			return Mono.error(new DomainValidationException("Email or phone number is required"));
+	public Mono<User> register(String email, String password) {
+		String normalizedEmail = normalizeEmail(email);
+		if (normalizedEmail == null) {
+			return Mono.error(new DomainValidationException("Email is required"));
 		}
 
-		return isEmailOrPhoneTaken(email, phone)
+		return isEmailTaken(normalizedEmail, null)
 				.flatMap(taken -> {
 					if (Boolean.TRUE.equals(taken)) {
 						return Mono.error(new ResourceConflictException("User already exists"));
 					}
 
 					Instant now = Instant.now();
-					CodeUsage codeUsage = email != null ? CodeUsage.EMAIL_VERIFICATION : CodeUsage.PHONE_VERIFICATION;
 					User newUser = User.builder()
-							.updateEmailRequest(email)
-							.updatePhoneRequest(phone)
+							.updateEmailRequest(normalizedEmail)
 							.password(passwordEncoderPort.encode(password))
 							.active(false)
 							.createdAt(now)
 							.updatedAt(now)
 							.build();
 
-					return createAndSendVerificationCode(newUser, codeUsage);
+					return createAndSendVerificationCode(newUser);
 				});
 	}
 
@@ -88,7 +92,7 @@ public class AuthenticationService implements AuthUseCase {
 
 					Instant now = Instant.now();
 					if (user.isVerificationExpired(now)) {
-						return createAndSendVerificationCode(user, user.getCodeUsage())
+						return createAndSendVerificationCode(user)
 								.then(Mono.error(new DomainValidationException("Verification code expired. A new code was sent.")));
 					}
 
@@ -100,56 +104,35 @@ public class AuthenticationService implements AuthUseCase {
 	}
 
 	@Override
-	public Mono<Void> refreshVerificationCode(String userId, CodeUsage codeUsage) {
+	public Mono<Void> refreshVerificationCode(String userId) {
 		return findUserOrError(userId)
 				.flatMap(user -> {
-					if (user.isActive() && user.getUpdateEmailRequest() == null && user.getUpdatePhoneRequest() == null) {
+					if (user.isActive() && user.getUpdateEmailRequest() == null) {
 						return Mono.error(new DomainValidationException("Account already verified"));
 					}
-					return createAndSendVerificationCode(user, codeUsage).then();
+					return createAndSendVerificationCode(user).then();
 				});
 	}
 
 	@Override
 	public Mono<Void> requestEmailUpdate(String userId, String newEmail) {
-		if (newEmail == null || newEmail.isBlank()) {
+		String normalizedEmail = normalizeEmail(newEmail);
+		if (normalizedEmail == null) {
 			return Mono.error(new DomainValidationException("New email cannot be blank"));
 		}
 
 		return findUserOrError(userId)
 				.flatMap(user -> {
-					if (user.getUpdateEmailRequest() != null) {
-						return Mono.error(new ResourceConflictException("Email update request already in progress"));
+					if (normalizedEmail.equals(user.getEmail())) {
+						return Mono.error(new DomainValidationException("New email must be different from current email"));
 					}
-					return isEmailOrPhoneTaken(newEmail, null)
+					return isEmailTaken(normalizedEmail, userId)
 							.flatMap(taken -> {
 								if (Boolean.TRUE.equals(taken)) {
 									return Mono.error(new ResourceConflictException("Email is already in use"));
 								}
-								user.setUpdateEmailRequest(newEmail);
-								return createAndSendVerificationCode(user, CodeUsage.EMAIL_VERIFICATION).then();
-							});
-				});
-	}
-
-	@Override
-	public Mono<Void> requestPhoneUpdate(String userId, String newPhone) {
-		if (newPhone == null || newPhone.isBlank()) {
-			return Mono.error(new DomainValidationException("New phone cannot be blank"));
-		}
-
-		return findUserOrError(userId)
-				.flatMap(user -> {
-					if (user.getUpdatePhoneRequest() != null) {
-						return Mono.error(new ResourceConflictException("Phone update request already in progress"));
-					}
-					return isEmailOrPhoneTaken(null, newPhone)
-							.flatMap(taken -> {
-								if (Boolean.TRUE.equals(taken)) {
-									return Mono.error(new ResourceConflictException("Phone number is already in use"));
-								}
-								user.setUpdatePhoneRequest(newPhone);
-								return createAndSendVerificationCode(user, CodeUsage.PHONE_VERIFICATION).then();
+								user.setUpdateEmailRequest(normalizedEmail);
+								return createAndSendVerificationCode(user).then();
 							});
 				});
 	}
@@ -180,61 +163,69 @@ public class AuthenticationService implements AuthUseCase {
 					.then(Mono.error(new ResourceConflictException("Account already verified")));
 		}
 
-		Account personalAccount = Account.builder()
-				.name("Personal")
-				.description("Personal account")
-				.type(AccountType.DEBIT)
-				.available(0.0)
-				.createdAt(now)
-				.updatedAt(now)
-				.build();
+		return ensurePendingEmailAvailable(user)
+				.then(Mono.defer(() -> {
+					Account personalAccount = Account.builder()
+							.name("Personal")
+							.description("Personal account")
+							.type(AccountType.DEBIT)
+							.available(0.0)
+							.createdAt(now)
+							.updatedAt(now)
+							.build();
 
-		Organization personalOrg = Organization.builder()
-				.name("Personal")
-				.description("Personal organization")
-				.accounts(new ArrayList<>(List.of(personalAccount)))
-				.members(new ArrayList<>(List.of(new UserRole(user.getId(), "OWNER"))))
-				.createdBy(user.getId())
-				.createdAt(now)
-				.updatedAt(now)
-				.build();
+					Organization personalOrg = Organization.builder()
+							.name("Personal")
+							.description("Personal organization")
+							.accounts(new ArrayList<>(List.of(personalAccount)))
+							.members(new ArrayList<>(List.of(new UserRole(user.getId(), "OWNER"))))
+							.createdBy(user.getId())
+							.createdAt(now)
+							.updatedAt(now)
+							.build();
 
-		Mono<User> registrationTx = organizationRepositoryPort.save(personalOrg)
-				.flatMap(savedOrg -> {
-					user.addOrganization(savedOrg.getId());
-					user.setActive(true);
-					user.applyVerifiedCode(now);
-					return userRepositoryPort.save(user);
-				});
+					Mono<User> registrationTx = organizationRepositoryPort.save(personalOrg)
+							.flatMap(savedOrg -> {
+								user.addOrganization(savedOrg.getId());
+								user.setActive(true);
+								user.applyVerifiedCode(now);
+								return userRepositoryPort.save(user);
+							});
 
-		return transactionalPort.executeInTransaction(registrationTx);
+					return transactionalPort.executeInTransaction(registrationTx);
+				}));
 	}
 
 	private Mono<User> completeCredentialsUpdate(User user, Instant now) {
-		user.applyVerifiedCode(now);
-		return userRepositoryPort.save(user);
+		return ensurePendingEmailAvailable(user)
+				.then(Mono.defer(() -> {
+					user.applyVerifiedCode(now);
+					return userRepositoryPort.save(user);
+				}));
 	}
 
-	private Mono<User> findByEmailOrPhone(String email, String phone) {
-		if (email != null && phone != null) {
-			return userRepositoryPort.findByEmailAndPhoneNumber(email, phone);
+	private Mono<Void> ensurePendingEmailAvailable(User user) {
+		String pendingEmail = normalizeEmail(user.getUpdateEmailRequest());
+		if (pendingEmail == null) {
+			return Mono.error(new DomainValidationException("No pending email verification found"));
 		}
-		if (email != null) {
-			return userRepositoryPort.findByEmail(email);
-		}
-		if (phone != null) {
-			return userRepositoryPort.findByPhoneNumber(phone);
-		}
-		return Mono.error(new DomainValidationException("Email or phone number is required"));
+		return userRepositoryPort.existsByEmail(pendingEmail)
+				.flatMap(exists -> {
+					if (Boolean.TRUE.equals(exists)) {
+						return Mono.error(new ResourceConflictException("Email is already in use"));
+					}
+					return Mono.empty();
+				});
 	}
 
-	private Mono<Boolean> isEmailOrPhoneTaken(String email, String phone) {
-		return userRepositoryPort.existsByEmailOrPhoneNumber(email, phone)
+	private Mono<Boolean> isEmailTaken(String email, String excludeUserId) {
+		return userRepositoryPort.existsByEmail(email)
 				.flatMap(exists -> {
 					if (Boolean.TRUE.equals(exists)) {
 						return Mono.just(true);
 					}
-					return userRepositoryPort.findAllByPendingEmailOrPhone(email, phone)
+					return userRepositoryPort.findAllByPendingEmail(email)
+							.filter(pending -> excludeUserId == null || !excludeUserId.equals(pending.getId()))
 							.flatMap(this::isPendingRequestStillValid)
 							.any(Boolean::booleanValue)
 							.defaultIfEmpty(false);
@@ -254,19 +245,26 @@ public class AuthenticationService implements AuthUseCase {
 		return Mono.just(true);
 	}
 
-	private Mono<User> createAndSendVerificationCode(User user, CodeUsage codeUsage) {
+	private Mono<User> createAndSendVerificationCode(User user) {
 		Instant now = Instant.now();
 		String code = generateVerificationCode();
-		user.assignVerificationRequest(code, codeUsage, now.plus(CODE_EXPIRATION), now);
+		user.assignVerificationRequest(code, now.plus(CODE_EXPIRATION), now);
 
 		return userRepositoryPort.save(user)
 				.flatMap(savedUser -> {
-					if (codeUsage == CodeUsage.EMAIL_VERIFICATION && savedUser.getUpdateEmailRequest() != null) {
+					if (savedUser.getUpdateEmailRequest() != null) {
 						return emailSenderPort.sendVerificationEmail(savedUser.getUpdateEmailRequest(), savedUser.getVerificationCode())
 								.thenReturn(savedUser);
 					}
 					return Mono.just(savedUser);
 				});
+	}
+
+	private String normalizeEmail(String email) {
+		if (email == null || email.isBlank()) {
+			return null;
+		}
+		return email.trim().toLowerCase(Locale.ROOT);
 	}
 
 	private String generateVerificationCode() {

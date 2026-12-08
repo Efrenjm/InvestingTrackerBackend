@@ -39,13 +39,13 @@ class AuthenticationControllerTest {
 
 	@Test
 	void loginSetsHttpOnlyJwtCookieAndReturnsOk() {
-		when(authUseCase.login("alice@example.com", null, "Secret123!"))
+		when(authUseCase.login("alice@example.com", "Secret123!"))
 				.thenReturn(Mono.just("mock-jwt-token"));
 
 		webTestClient.post()
 				.uri("/auth/login")
 				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(new LoginRequestDTO("alice@example.com", null, "Secret123!"))
+				.bodyValue(new LoginRequestDTO("alice@example.com", "Secret123!"))
 				.exchange()
 				.expectStatus().isOk()
 				.expectCookie().valueEquals("jwt", "mock-jwt-token")
@@ -55,13 +55,13 @@ class AuthenticationControllerTest {
 
 	@Test
 	void loginReturns401ApiErrorOnInvalidCredentials() {
-		when(authUseCase.login("alice@example.com", null, "wrong"))
+		when(authUseCase.login("alice@example.com", "wrong"))
 				.thenReturn(Mono.error(new AuthenticationDomainException("Invalid credentials")));
 
 		webTestClient.post()
 				.uri("/auth/login")
 				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(new LoginRequestDTO("alice@example.com", null, "wrong"))
+				.bodyValue(new LoginRequestDTO("alice@example.com", "wrong"))
 				.exchange()
 				.expectStatus().isUnauthorized()
 				.expectBody()
@@ -78,13 +78,13 @@ class AuthenticationControllerTest {
 				.verificationCode("XYZ789")
 				.build();
 
-		when(authUseCase.register("new@example.com", null, "ValidPass1@"))
+		when(authUseCase.register("new@example.com", "ValidPass1@"))
 				.thenReturn(Mono.just(registered));
 
 		webTestClient.post()
 				.uri("/auth/register")
 				.contentType(MediaType.APPLICATION_JSON)
-				.bodyValue(new RegisterRequestDTO("new@example.com", null, "ValidPass1@"))
+				.bodyValue(new RegisterRequestDTO("new@example.com", "ValidPass1@"))
 				.exchange()
 				.expectStatus().isCreated()
 				.expectBody()
@@ -92,5 +92,43 @@ class AuthenticationControllerTest {
 				.jsonPath("$.email").isEqualTo("new@example.com")
 				.jsonPath("$.password").doesNotExist()
 				.jsonPath("$.verificationCode").doesNotExist();
+	}
+
+	@Test
+	void loginTrimsEmailBeforeValidation() {
+		when(authUseCase.login("alice@example.com", "Secret123!"))
+				.thenReturn(Mono.just("mock-jwt-token"));
+
+		webTestClient.post()
+				.uri("/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.bodyValue("""
+						{"email": "  alice@example.com  ", "password": "Secret123!"}
+						""")
+				.exchange()
+				.expectStatus().isOk()
+				.expectCookie().valueEquals("jwt", "mock-jwt-token");
+	}
+
+	@Test
+	void registerTrimsEmailBeforeValidation() {
+		User registered = User.builder()
+				.id("u-123")
+				.updateEmailRequest("new@example.com")
+				.build();
+
+		when(authUseCase.register("new@example.com", "ValidPass1@"))
+				.thenReturn(Mono.just(registered));
+
+		webTestClient.post()
+				.uri("/auth/register")
+				.contentType(MediaType.APPLICATION_JSON)
+				.bodyValue("""
+						{"email": "  new@example.com  ", "password": "ValidPass1@"}
+						""")
+				.exchange()
+				.expectStatus().isCreated()
+				.expectBody()
+				.jsonPath("$.email").isEqualTo("new@example.com");
 	}
 }

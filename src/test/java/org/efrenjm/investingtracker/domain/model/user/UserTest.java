@@ -17,7 +17,6 @@ class UserTest {
 				.id("user-1")
 				.updateEmailRequest("alice@example.com")
 				.verificationCode("ABC123")
-				.codeUsage(CodeUsage.EMAIL_VERIFICATION)
 				.codeExpiration(now.plus(5, ChronoUnit.MINUTES))
 				.build();
 
@@ -30,7 +29,6 @@ class UserTest {
 		assertEquals("alice@example.com", user.getEmail());
 		assertNull(user.getUpdateEmailRequest());
 		assertNull(user.getVerificationCode());
-		assertNull(user.getCodeUsage());
 		assertNull(user.getCodeExpiration());
 		assertFalse(user.isNewUser());
 	}

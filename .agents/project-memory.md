@@ -8,7 +8,7 @@
 
 ## 2. Mapa de Arquitectura Vigente (`org.efrenjm.investingtracker`)
 - **`domain`**:
-  - `domain.model.{user, organization, transaction}`: POJOs puros (`User`, `CodeUsage`, `Organization`, `Account`, `AccountType`, `AccountConfig`, `Role`, `UserRole`, `Permissions`, `Rule`, `RuleConfig`, `Periodicity`, `TransactionCategory`, `Transaction`, `AccountAllocation`).
+  - `domain.model.{user, organization, transaction}`: POJOs puros (`User`, `Organization`, `Account`, `AccountType`, `AccountConfig`, `Role`, `UserRole`, `Permissions`, `Rule`, `RuleConfig`, `Periodicity`, `TransactionCategory`, `Transaction`, `AccountAllocation`).
   - `domain.exception`: `DomainException` + 5 subtipos (`DomainValidationException` 400, `AuthenticationDomainException` 401, `AuthorizationDomainException` 403, `ResourceNotFoundException` 404, `ResourceConflictException` 409).
 - **`application`**:
   - `application.port.in`: `AuthUseCase`, `UserManagementUseCase`, `AccountManagementUseCase`.
@@ -37,3 +37,7 @@
 - **Doble ejecución en `WebFilter`**: Nunca encadenar `.switchIfEmpty(chain.filter(exchange))` tras `.flatMap(... -> chain.filter(exchange))` porque `Mono<Void>` siempre completa vacío y dispara `ReadOnlyHttpHeaders` (`UnsupportedOperationException`). Tampoco registrar `JwtAuthenticationFilter` como `@Bean WebFilter` global además de `addFilterAt(...)`.
 - **Verificación arquitectónica**: `ArchitectureDependencyTest` valida automáticamente en cada `./backend/gradlew -p backend test` que no existan imports prohibidos entre capas.
 - **Sin `@SuppressWarnings` ni `java.util.Date`**: Nunca agregar `@SuppressWarnings` ni `// NOSONAR` sin consultar primero al usuario. Usar `java.time.Instant` en todo el backend (incluyendo documentos Mongo y claims JWT `Claims.ISSUED_AT` / `Claims.EXPIRATION` con `Instant.getEpochSecond()`).
+
+## 5. Backlog y Documentación Complementaria (`docs/backlog/`)
+- Carpeta de backlog del backend: [docs/backlog/](../docs/backlog/).
+- [social_features.md](../docs/backlog/social_features.md): concentra el backlog de características sociales (como agregar amigos, validación de usuarios activos, privacidad/descubrimiento de perfiles) y reglas colaborativas pendientes en organizaciones compartidas (invitaciones y sucesión de rol `OWNER`).
