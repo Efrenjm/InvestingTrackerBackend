@@ -14,7 +14,7 @@ public class MongoConfig extends AbstractReactiveMongoConfiguration {
 
 	private final MongoClient mongoClient;
 
-	@Value("${spring.data.mongodb.database}")
+	@Value("${spring.mongodb.database}")
 	private String databaseName;
 
 	public MongoConfig(MongoClient mongoClient) {
